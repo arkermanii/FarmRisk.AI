@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FarmRisk.AI — Risk & Quote Console</title>
+<style>
+  :root {
+    --navy:#0B3D5C; --accent:#1C7C54; --accent2:#2FA36B;
+    --bg:#f5f7f9; --card:#ffffff; --line:#e3e8ec; --grey:#5b6670;
+    --warn:#b4531a; --danger:#b3261e; --good:#1C7C54;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+         background:var(--bg); color:#17242e; line-height:1.45; }
+  header { background:var(--navy); color:#fff; padding:16px 22px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+  header h1 { font-size:19px; margin:0; font-weight:700; letter-spacing:.2px; }
+  header .sub { font-size:12px; opacity:.8; }
+  .mode { display:flex; align-items:center; gap:8px; font-size:12px; }
+  .mode select, .mode input { font-size:12px; padding:5px 7px; border-radius:6px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.12); color:#fff; }
+  .mode select option { color:#17242e; }
+  .mode input::placeholder { color:rgba(255,255,255,.6); }
+  .wrap { max-width:1060px; margin:0 auto; padding:20px; display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media (max-width:820px){ .wrap{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:var(--navy); text-transform:uppercase; letter-spacing:.6px; }
+  .step { font-size:11px; color:#fff; background:var(--accent); border-radius:20px; padding:2px 9px; margin-right:8px; }
+  label { display:block; font-size:12px; color:var(--grey); margin:10px 0 4px; font-weight:600; }
+  select, input[type=text], input[type=date], input[type=number], textarea {
+    width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; font-family:inherit; background:#fff; }
+  textarea { resize:vertical; min-height:64px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11.5px; }
+  .row { display:flex; gap:12px; } .row > div { flex:1; }
+  button { cursor:pointer; border:none; border-radius:9px; font-size:13px; font-weight:600; padding:11px 16px; }
+  .primary { background:var(--accent); color:#fff; width:100%; margin-top:14px; }
+  .primary:hover { background:var(--accent2); }
+  .primary:disabled { background:#b9c4bd; cursor:default; }
+  .muted { font-size:11.5px; color:var(--grey); }
+  .result { margin-top:6px; }
+  .hidden { display:none; }
+  .gauge-wrap { display:flex; align-items:center; gap:16px; }
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .kpi { background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:10px 12px; }
+  .kpi .lab { font-size:10.5px; color:var(--grey); text-transform:uppercase; letter-spacing:.4px; }
+  .kpi .val { font-size:17px; font-weight:700; color:var(--navy); margin-top:2px; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--grey); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.3px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr.total td { font-weight:700; color:var(--accent); border-top:2px solid var(--line); }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:3px 9px; border-radius:20px; }
+  .pill.ok { background:#e7f3ec; color:var(--good); } .pill.bad { background:#fbe9e7; color:var(--danger); }
+  .err { background:#fbe9e7; border:1px solid #f3c9c4; color:var(--danger); padding:10px 12px; border-radius:8px; font-size:12.5px; margin-top:10px; }
+  .banner { grid-column:1/-1; background:#eef4f8; border:1px solid #d5e3ec; border-radius:10px; padding:10px 14px; font-size:12.5px; color:var(--navy); }
+  code { background:#eef2f4; padding:1px 5px; border-radius:4px; font-size:11.5px; }
+  .foot { grid-column:1/-1; text-align:center; font-size:11px; color:var(--grey); padding:6px 0 20px; }
+  .slider-val { font-weight:700; color:var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🌾 FarmRisk.AI — Risk &amp; Quote Console</h1>
+    <div class="sub">Parametric agricultural risk · resilience scoring · premium quoting</div>
+  </div>
+  <div class="mode">
+    <label style="color:#fff;margin:0;">Mode</label>
+    <select id="mode" onchange="onModeChange()">
+      <option value="demo">Demo (in-browser, no server)</option>
+      <option value="live">Live API</option>
+    </select>
+    <input type="text" id="apiBase" placeholder="http://localhost:8000" value="http://localhost:8000" style="width:150px" />
+    <input type="text" id="apiKey" placeholder="X-API-Key" style="width:120px" />
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="modeBanner"></div>
+
+  <!-- STEP 1: FIELD & RISK -->
+  <div class="card">
+    <h2><span class="step">1</span>Field &amp; Risk</h2>
+
+    <label>Sample field</label>
+    <select id="sampleField" onchange="loadSample()">
+      <option value="huron">Huron County field (~350 ha)</option>
+      <option value="chatham">Chatham-Kent field (~420 ha)</option>
+      <option value="perth">Perth County field (~280 ha)</option>
+    </select>
+
+    <label>Field boundary (GeoJSON polygon)</label>
+    <textarea id="geojson" spellcheck="false"></textarea>
+
+    <div class="row">
+      <div>
+        <label>Crop</label>
+        <select id="crop">
+          <option value="winter_wheat">Winter wheat</option>
+          <option value="grapevine">Grapevine</option>
+        </select>
+      </div>
+      <div>
+        <label>Coverage year</label>
+        <input type="number" id="coverageYear" value="2026" min="2000" max="2100" />
+      </div>
+    </div>
+    <label>Planting date</label>
+    <input type="date" id="plantingDate" value="2025-10-05" />
+
+    <button class="primary" id="scoreBtn" onclick="scoreRisk()">Score risk →</button>
+    <div id="scoreErr"></div>
+
+    <div id="riskResult" class="result hidden">
+      <div class="gauge-wrap" style="margin-top:16px;">
+        <svg id="gauge" width="120" height="120" viewBox="0 0 120 120" aria-label="resilience gauge"></svg>
+        <div>
+          <div class="muted">Resilience score</div>
+          <div style="font-size:30px;font-weight:800;color:var(--navy);" id="resVal">–</div>
+          <div class="muted" id="resWord"></div>
+        </div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="lab">Expected loss</div><div class="val" id="kExp">–</div></div>
+        <div class="kpi"><div class="lab">Prob. of loss</div><div class="val" id="kProb">–</div></div>
+        <div class="kpi"><div class="lab">Sum insured</div><div class="val" id="kSum">–</div></div>
+        <div class="kpi"><div class="lab">Field area</div><div class="val" id="kArea">–</div></div>
+      </div>
+      <div style="margin-top:12px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="muted">🛰️ Crop health (satellite NDVI)</span>
+          <span id="vciLabel" style="font-weight:700;font-size:13px;">–</span>
+        </div>
+        <div style="height:8px;border-radius:5px;background:#e6ebee;margin-top:7px;overflow:hidden;">
+          <div id="vciBar" style="height:100%;width:0%;background:var(--accent);border-radius:5px;"></div>
+        </div>
+      </div>
+      <table id="pmlTable">
+        <thead><tr><th>Return-period loss (PML)</th><th class="num">Amount (CAD)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- STEP 2: QUOTE -->
+  <div class="card">
+    <h2><span class="step">2</span>Premium Quote</h2>
+    <p class="muted" id="quoteHint">Score a field first, then generate a premium quote from it.</p>
+
+    <div id="quoteForm" class="hidden">
+      <label>Insurer margin: <span class="slider-val" id="marginVal">12%</span></label>
+      <input type="range" id="margin" min="0" max="40" value="12" oninput="document.getElementById('marginVal').textContent=this.value+'%'" />
+
+      <div class="row">
+        <div>
+          <label>Correlation w/ book</label>
+          <input type="number" id="corr" value="0.5" min="0" max="1" step="0.05" />
+        </div>
+        <div>
+          <label>Concentration</label>
+          <input type="number" id="conc" value="0.4" min="0" max="1" step="0.05" />
+        </div>
+        <div>
+          <label>Effective risks</label>
+          <input type="number" id="eff" value="20" min="1" step="1" />
+        </div>
+      </div>
+
+      <button class="primary" id="quoteBtn" onclick="getQuote()">Get quote →</button>
+      <div id="quoteErr"></div>
+    </div>
+
+    <div id="quoteResult" class="result hidden">
+      <div class="kpis">
+        <div class="kpi"><div class="lab">Gross premium</div><div class="val" id="qGross">–</div></div>
+        <div class="kpi"><div class="lab">Rate on line</div><div class="val" id="qRate">–</div></div>
+      </div>
+      <div class="muted" id="priceNote" style="margin-top:8px;"></div>
+      <table id="breakdownTable">
+        <thead><tr><th>Premium build-up</th><th class="num">CAD</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <table id="loadTable">
+        <thead><tr><th>Risk-factor loadings</th><th class="num">Value</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="muted">Audit record:</span> <code id="auditId">–</code>
+        <button onclick="verifyAudit()" style="background:var(--navy);color:#fff;padding:7px 12px;">Verify audit chain</button>
+        <span id="auditStatus"></span>
+      </div>
+      <div id="auditErr"></div>
+      <p class="muted" style="margin-top:12px;">Every quote is backed by an immutable, hash-chained audit record and a
+        client-facing Transparency Report (see <code>docs/sample_transparency_report.pdf</code>).</p>
+    </div>
+  </div>
+
+  <div class="foot">FarmRisk.AI prototype · Demo numbers are illustrative and computed in-browser. Switch to Live API to use the real engine.</div>
+</div>
+
+<script>
+// ------- sample field polygons (near the three Ontario pilot counties) -------
+const SAMPLES = {
+  huron:   {area:350, poly:{type:"Polygon",coordinates:[[[-81.60,43.68],[-81.58,43.68],[-81.58,43.70],[-81.60,43.70],[-81.60,43.68]]]}},
+  chatham: {area:420, poly:{type:"Polygon",coordinates:[[[-82.22,42.39],[-82.198,42.39],[-82.198,42.41],[-82.22,42.41],[-82.22,42.39]]]}},
+  perth:   {area:280, poly:{type:"Polygon",coordinates:[[[-81.01,43.54],[-80.992,43.54],[-80.992,43.556],[-81.01,43.556],[-81.01,43.54]]]}},
+};
+const PRICE = 285; // CAD/t
+let lastRisk = null; // holds risk-score result for the quote step
+
+function loadSample(){
+  const s = SAMPLES[document.getElementById('sampleField').value];
+  document.getElementById('geojson').value = JSON.stringify(s.poly, null, 0);
+}
+function onModeChange(){
+  const live = document.getElementById('mode').value === 'live';
+  document.getElementById('modeBanner').innerHTML = live
+    ? "<b>Live API mode.</b> Requests go to the URL on the right with your <code>X-API-Key</code>. Start the server first: <code>uvicorn src.api.main:app</code>."
+    : "<b>Demo mode.</b> Everything runs in your browser with illustrative numbers — no server needed. Great for seeing the flow. Switch to <b>Live API</b> to use the real engine.";
+}
+
+// ---------------- helpers ----------------
+function money(x){ return "$" + Math.round(x).toLocaleString(); }
+function showErr(id,msg){ document.getElementById(id).innerHTML = '<div class="err">'+msg+'</div>'; }
+function clearErr(id){ document.getElementById(id).innerHTML=''; }
+
+function drawGauge(score){
+  const svg = document.getElementById('gauge'); const r=48, c=60, circ=2*Math.PI*r;
+  const frac = Math.max(0,Math.min(100,score))/100;
+  const col = score>=66 ? 'var(--good)' : score>=40 ? 'var(--warn)' : 'var(--danger)';
+  svg.innerHTML =
+    '<circle cx="60" cy="60" r="'+r+'" fill="none" stroke="#e6ebee" stroke-width="12"/>'+
+    '<circle cx="60" cy="60" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="12" stroke-linecap="round" '+
+    'stroke-dasharray="'+(frac*circ)+' '+circ+'" transform="rotate(-90 60 60)"/>'+
+    '<text x="60" y="66" text-anchor="middle" font-size="24" font-weight="800" fill="var(--navy)">'+Math.round(score)+'</text>';
+}
+function resWord(s){ return s>=66?'Resilient':s>=40?'Moderate risk':'High risk'; }
+
+// deterministic pseudo-severity from inputs (demo only)
+function demoSeverity(poly, crop, year){
+  let h=2166136261;
+  const str = JSON.stringify(poly)+crop+year;
+  for(let i=0;i<str.length;i++){ h^=str.charCodeAt(i); h=Math.imul(h,16777619); }
+  let x=(h>>>0)/4294967295;            // 0..1
+  x = 0.25 + 0.6*x;                    // base severity band
+  if(year>=2040) x += 0.08;            // non-stationary drift
+  return Math.max(0.05, Math.min(0.95, x));
+}
+
+function demoRisk(poly, area, crop, year){
+  const sev = demoSeverity(poly, crop, year);
+  const potential = (crop==='grapevine'? 9.5 : 5.8);          // t/ha
+  const expRevenue = potential*PRICE*area;
+  const sumInsured = 0.85*expRevenue;
+  const expLossRatio = 0.02 + 0.22*sev*sev;                   // convex in severity
+  const expLoss = expLossRatio*sumInsured;
+  const probLoss = Math.min(0.9, 0.05 + 0.7*sev);
+  const resilience = Math.max(2, Math.min(100, 100*Math.exp(-1.7*(0.6*Math.min(1,expLossRatio/0.25)+0.4*sev))));
+  const pml = {};
+  [5,10,25,50,100].forEach((rp,i)=>{ pml['pml_'+rp+'yr_cad'] = expLoss*(1.8+1.15*Math.log(rp))*(0.7+0.6*sev); });
+  // Satellite crop-health: Vegetation Condition Index (0-100), lower under stress.
+  const vci = Math.round(Math.max(3, Math.min(100, 100*(1-sev) + (Math.random()*10-5))));
+  return { risk_score_id:'demo-'+Math.random().toString(16).slice(2,10),
+    resilience_score:+resilience.toFixed(1), area_ha:area, vci:vci,
+    probabilistic_loss:{ expected_loss_cad:expLoss, expected_loss_ratio:expLossRatio,
+      prob_of_loss:+probLoss.toFixed(2), sum_insured_cad:sumInsured, value_at_risk:pml },
+    _sev:sev };
+}
+function demoQuote(risk, marginPct, corr, conc, eff){
+  const pl = risk.probabilistic_loss;
+  const lambdaU = 2 - Math.pow(2, 1/(1/(1-Math.min(0.98,corr))));  // Gumbel upper-tail dep
+  const pml50 = pl.value_at_risk['pml_50yr_cad']/pl.sum_insured_cad;
+  const tail = 0.8*Math.max(0, pml50 - pl.expected_loss_ratio);
+  const basis = 0.5*0.18;
+  const param = 0.3*0.4;
+  const copula = 0.6*lambdaU*(0.5*conc + 0.5/Math.sqrt(Math.max(1,eff)));
+  let rf = Math.min(2.5, 1+tail+basis+param+copula);
+  const riskPrem = pl.expected_loss_cad*rf;
+  const expenses = 0.15*riskPrem + 250;
+  const margin = (marginPct/100)*riskPrem;
+  let gross = riskPrem+expenses+margin;
+  gross = Math.max(gross, 0.005*pl.sum_insured_cad);
+  return { quote_id:'demoq-'+Math.random().toString(16).slice(2,10), audit_log_id:'demo-audit-'+Math.random().toString(16).slice(2,8),
+    price_cad_per_t:342.5, price_source:'commodity_prices',
+    gross_premium_cad:gross, risk_factor:+rf.toFixed(3), premium_rate_pct:+(gross/pl.sum_insured_cad*100).toFixed(3),
+    breakdown:{ expected_loss_cad:pl.expected_loss_cad, risk_premium_cad:riskPrem, expenses_cad:expenses,
+      profit_margin_cad:margin, gross_premium_cad:gross,
+      loadings:{ tail_load:+tail.toFixed(4), basis_load:+basis.toFixed(4), parameter_load:+param.toFixed(4),
+        copula_load:+copula.toFixed(4), upper_tail_dependence_lambda:+lambdaU.toFixed(4), risk_factor_total:+rf.toFixed(3) } } };
+}
+
+// ---------------- live API ----------------
+async function apiCall(path, method, body){
+  const base = document.getElementById('apiBase').value.replace(/\/$/,'');
+  const key = document.getElementById('apiKey').value;
+  const res = await fetch(base+path, { method, headers:{'Content-Type':'application/json','X-API-Key':key},
+    body: body?JSON.stringify(body):undefined });
+  const data = await res.json().catch(()=>({error:{message:'Non-JSON response ('+res.status+')'}}));
+  if(!res.ok){ throw new Error((data.error&&data.error.message)||('HTTP '+res.status)); }
+  return data;
+}
+
+// ---------------- actions ----------------
+async function scoreRisk(){
+  clearErr('scoreErr');
+  let poly;
+  try { poly = JSON.parse(document.getElementById('geojson').value); }
+  catch(e){ showErr('scoreErr','The field boundary is not valid JSON.'); return; }
+  const crop = document.getElementById('crop').value;
+  const year = +document.getElementById('coverageYear').value;
+  const area = SAMPLES[document.getElementById('sampleField').value].area;
+  const btn = document.getElementById('scoreBtn'); btn.disabled=true; btn.textContent='Scoring…';
+  try {
+    let r;
+    if(document.getElementById('mode').value==='live'){
+      r = await apiCall('/v1/risk-score','POST',{ geometry:poly, crop_id:crop,
+        planting_date:document.getElementById('plantingDate').value, coverage_year:year });
+    } else {
+      await new Promise(res=>setTimeout(res,350)); // feel of a request
+      r = demoRisk(poly, area, crop, year);
+    }
+    lastRisk = r;
+    renderRisk(r);
+  } catch(e){ showErr('scoreErr', 'Could not score risk: '+e.message +
+      (document.getElementById('mode').value==='live'?' — is the server running and the API key set?':'')); }
+  finally { btn.disabled=false; btn.textContent='Score risk →'; }
+}
+
+function renderRisk(r){
+  const pl = r.probabilistic_loss;
+  document.getElementById('riskResult').classList.remove('hidden');
+  drawGauge(r.resilience_score);
+  document.getElementById('resVal').textContent = Math.round(r.resilience_score);
+  document.getElementById('resWord').textContent = resWord(r.resilience_score);
+  document.getElementById('kExp').textContent = money(pl.expected_loss_cad);
+  document.getElementById('kProb').textContent = Math.round(pl.prob_of_loss*100)+'%';
+  document.getElementById('kSum').textContent = money(pl.sum_insured_cad);
+  document.getElementById('kArea').textContent = (r.area_ha? r.area_ha.toFixed(0):'–')+' ha';
+  // Satellite crop-health (VCI): shown when available (live API may omit it).
+  const vci = (r.vci!=null)? r.vci : null;
+  const vl = document.getElementById('vciLabel'), vb = document.getElementById('vciBar');
+  if(vci!=null){ const w=vci>=66?['Healthy','var(--good)']:vci>=40?['Some stress','var(--warn)']:['Stressed','var(--danger)'];
+    vl.textContent = vci+' / 100 · '+w[0]; vl.style.color=w[1]; vb.style.width=vci+'%'; vb.style.background=w[1];
+  } else { vl.textContent='no satellite data'; vl.style.color='var(--grey)'; vb.style.width='0%'; }
+  const tb = document.querySelector('#pmlTable tbody'); tb.innerHTML='';
+  Object.entries(pl.value_at_risk||{}).forEach(([k,v])=>{
+    const yrs = k.replace('pml_','').replace('_cad','').replace('yr','')+'-yr';
+    tb.innerHTML += '<tr><td>1-in-'+yrs+' probable max loss</td><td class="num">'+money(v)+'</td></tr>';
+  });
+  // reveal quote step
+  document.getElementById('quoteHint').classList.add('hidden');
+  document.getElementById('quoteForm').classList.remove('hidden');
+  document.getElementById('quoteResult').classList.add('hidden');
+}
+
+async function getQuote(){
+  clearErr('quoteErr');
+  if(!lastRisk){ showErr('quoteErr','Score a field first.'); return; }
+  const marginPct=+document.getElementById('margin').value;
+  const corr=+document.getElementById('corr').value, conc=+document.getElementById('conc').value, eff=+document.getElementById('eff').value;
+  const btn=document.getElementById('quoteBtn'); btn.disabled=true; btn.textContent='Quoting…';
+  try {
+    let q;
+    if(document.getElementById('mode').value==='live'){
+      q = await apiCall('/v1/quote','POST',{ risk_score_id:lastRisk.risk_score_id, insurer_margin_ratio:marginPct/100,
+        portfolio_context:{correlation_with_book:corr,concentration_fraction:conc,effective_risks:eff}, basis_risk_score:0.18 });
+    } else {
+      await new Promise(res=>setTimeout(res,300));
+      q = demoQuote(lastRisk, marginPct, corr, conc, eff);
+    }
+    renderQuote(q);
+  } catch(e){ showErr('quoteErr','Could not get quote: '+e.message); }
+  finally { btn.disabled=false; btn.textContent='Get quote →'; }
+}
+
+function renderQuote(q){
+  document.getElementById('quoteResult').classList.remove('hidden');
+  document.getElementById('qGross').textContent = money(q.gross_premium_cad);
+  document.getElementById('qRate').textContent = q.premium_rate_pct.toFixed(2)+'%';
+  const pn=document.getElementById('priceNote');
+  if(q.price_cad_per_t!=null){
+    pn.innerHTML = (q.price_source==='commodity_prices')
+      ? '💵 Revenue priced at real market price <b>$'+q.price_cad_per_t+'/t</b> (StatCan feed)'
+      : '💵 Revenue priced at default <b>$'+q.price_cad_per_t+'/t</b> (no price feed loaded)';
+  } else { pn.innerHTML=''; }
+  const b=q.breakdown;
+  const bt=document.querySelector('#breakdownTable tbody'); bt.innerHTML='';
+  const rows=[['Expected loss (pure premium)',b.expected_loss_cad],['Risk premium (× risk factor)',b.risk_premium_cad],
+    ['+ Expenses',b.expenses_cad],['+ Profit margin',b.profit_margin_cad]];
+  rows.forEach(([l,v])=> bt.innerHTML+='<tr><td>'+l+'</td><td class="num">'+money(v)+'</td></tr>');
+  bt.innerHTML+='<tr class="total"><td>= Gross premium</td><td class="num">'+money(b.gross_premium_cad)+'</td></tr>';
+  const lt=document.querySelector('#loadTable tbody'); lt.innerHTML='';
+  const L=b.loadings||{};
+  const lrows=[['Tail load (extreme years)',L.tail_load],['Basis load (index vs actual)',L.basis_load],
+    ['Parameter load (estimation)',L.parameter_load],['Copula load (portfolio tail)',L.copula_load],
+    ['Upper-tail dependence λ',L.upper_tail_dependence_lambda],['Total risk factor',L.risk_factor_total]];
+  lrows.forEach(([l,v])=>{ if(v!==undefined) lt.innerHTML+='<tr><td>'+l+'</td><td class="num">'+(+v).toFixed(3)+'</td></tr>'; });
+  document.getElementById('auditId').textContent = q.audit_log_id;
+  document.getElementById('auditStatus').innerHTML='';
+  document.getElementById('quoteResult')._auditId = q.audit_log_id;
+}
+
+async function verifyAudit(){
+  clearErr('auditErr');
+  const id = document.getElementById('quoteResult')._auditId;
+  const st = document.getElementById('auditStatus');
+  if(document.getElementById('mode').value==='live'){
+    try { const a = await apiCall('/v1/audit-log/'+id,'GET');
+      const ok = a.chain_integrity && a.chain_integrity.valid;
+      st.innerHTML = ok ? '<span class="pill ok">chain valid ✓</span>' : '<span class="pill bad">chain broken ✗</span>';
+    } catch(e){ showErr('auditErr','Could not fetch audit record: '+e.message); }
+  } else {
+    st.innerHTML = '<span class="pill ok">chain valid ✓ (demo)</span>';
+  }
+}
+
+// init
+loadSample(); onModeChange();
+</script>
+</body>
+</html>

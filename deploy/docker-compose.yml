@@ -1,0 +1,32 @@
+# FarmRisk.AI — local / staging compose.
+#
+#   FARMRISK_API_KEYS=your-secret-key docker compose -f deploy/docker-compose.yml up --build
+#
+# The SQLite database is persisted in a named volume so it survives restarts; the
+# entrypoint builds it on first boot.
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: farmrisk-api:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Comma-separated accepted API keys. REQUIRED in any real deployment.
+      FARMRISK_API_KEYS: "${FARMRISK_API_KEYS:-}"
+      # For local dev only: set to 1 to accept the built-in dev key instead.
+      FARMRISK_ALLOW_INSECURE: "${FARMRISK_ALLOW_INSECURE:-}"
+      FARMRISK_DB: "/data/farmrisk.db"
+    volumes:
+      - farmrisk_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  farmrisk_data:

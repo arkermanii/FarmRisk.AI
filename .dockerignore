@@ -1,0 +1,20 @@
+# Keep the build context small and the image clean.
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.git/
+.gitignore
+.DS_Store
+**/.DS_Store
+tests/
+docs/figures/
+*.md
+!deploy/README.md
+# Local scratch DBs and journals (the image builds its own DB at boot).
+data/*.db-journal
+data/_smoke.db
+data/your_database_name.db
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
