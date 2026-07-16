@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>FarmRisk.AI — Risk & Quote Console</title>
+<link rel="icon" type="image/png" href="favicon.png" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
   :root {
     --navy:#0B3D5C; --accent:#1C7C54; --accent2:#2FA36B;
@@ -58,9 +61,12 @@
 </head>
 <body>
 <header>
-  <div>
-    <h1>🌾 FarmRisk.AI — Risk &amp; Quote Console</h1>
-    <div class="sub">Parametric agricultural risk · resilience scoring · premium quoting</div>
+  <div style="display:flex;align-items:center;gap:13px;">
+    <img src="logo.svg" alt="FarmRisk.AI logo" style="height:44px;width:44px;filter:brightness(0) invert(1);" />
+    <div>
+      <h1>FarmRisk.AI — Risk &amp; Quote Console</h1>
+      <div class="sub">Parametric agricultural risk · resilience scoring · premium quoting</div>
+    </div>
   </div>
   <div class="mode">
     <label style="color:#fff;margin:0;">Mode</label>
@@ -80,15 +86,27 @@
   <div class="card">
     <h2><span class="step">1</span>Field &amp; Risk</h2>
 
-    <label>Sample field</label>
+    <label>Draw your field on the map</label>
+    <div style="display:flex;gap:8px;margin:-2px 0 6px;flex-wrap:wrap;">
+      <button type="button" id="drawBtn" onclick="startDraw()" style="background:var(--accent);color:#fff;padding:7px 12px;">✏️ Draw field</button>
+      <button type="button" id="finishBtn" onclick="finishDraw()" style="background:#fff;border:1px solid var(--line);color:var(--navy);padding:7px 12px;display:none;">Finish</button>
+      <button type="button" id="clearBtn" onclick="clearDraw()" style="background:#fff;border:1px solid var(--line);color:var(--grey);padding:7px 12px;">Clear</button>
+    </div>
+    <div class="muted" id="drawHint" style="margin-bottom:6px;">Click <b>Draw field</b>, then click each corner of your field on the map. Click <b>Finish</b> when done. Or pick a sample below.</div>
+    <div id="map" style="height:300px;border:1px solid var(--line);border-radius:9px;overflow:hidden;"></div>
+    <div id="areaReadout" class="muted" style="margin-top:6px;">Drawn area: <b>—</b></div>
+
+    <label style="margin-top:10px;">Sample field</label>
     <select id="sampleField" onchange="loadSample()">
       <option value="huron">Huron County field (~350 ha)</option>
       <option value="chatham">Chatham-Kent field (~420 ha)</option>
       <option value="perth">Perth County field (~280 ha)</option>
     </select>
 
-    <label>Field boundary (GeoJSON polygon)</label>
-    <textarea id="geojson" spellcheck="false"></textarea>
+    <details style="margin-top:10px;">
+      <summary class="muted" style="cursor:pointer;">Advanced: edit coordinates (GeoJSON)</summary>
+      <textarea id="geojson" spellcheck="false" style="margin-top:6px;"></textarea>
+    </details>
 
     <div class="row">
       <div>
@@ -206,10 +224,119 @@ const SAMPLES = {
 };
 const PRICE = 285; // CAD/t
 let lastRisk = null; // holds risk-score result for the quote step
+let currentArea = 350; // hectares of the current field (from the drawn/sample polygon)
+let map = null, drawnItems = null;
+
+// Area of a GeoJSON polygon in hectares (equirectangular shoelace).
+function polygonAreaHa(geom){
+  const R = 6371.0088;
+  const rings = geom.type === 'MultiPolygon'
+    ? geom.coordinates.map(p => p[0]) : [geom.coordinates[0]];
+  const allLat = rings.flat().map(p => p[1]);
+  const lat0 = (allLat.reduce((a,b)=>a+b,0) / allLat.length) * Math.PI/180;
+  let total = 0;
+  for(let ring of rings){
+    if(ring.length < 3) continue;
+    if(ring[0][0]!==ring[ring.length-1][0] || ring[0][1]!==ring[ring.length-1][1]) ring = ring.concat([ring[0]]);
+    const pts = ring.map(([lon,lat]) => [lon*Math.PI/180*Math.cos(lat0)*R, lat*Math.PI/180*R]);
+    let a2 = 0;
+    for(let i=0;i<pts.length-1;i++){ a2 += pts[i][0]*pts[i+1][1] - pts[i+1][0]*pts[i][1]; }
+    total += Math.abs(a2/2);
+  }
+  return total * 100; // km^2 -> ha
+}
+
+function setField(geom, fit){
+  document.getElementById('geojson').value = JSON.stringify(geom);
+  currentArea = polygonAreaHa(geom);
+  document.getElementById('areaReadout').innerHTML = 'Drawn area: <b>' + currentArea.toFixed(1) + ' ha</b>';
+  if(map && drawnItems){
+    drawnItems.clearLayers();
+    const latlngs = (geom.type==='MultiPolygon'? geom.coordinates.map(p=>p[0]) : [geom.coordinates[0]])
+      .map(r => r.map(([lon,lat]) => [lat, lon]));
+    const layer = L.polygon(latlngs, {color:'#1C7C54', weight:2, fillOpacity:0.15});
+    drawnItems.addLayer(layer);
+    if(fit) map.fitBounds(layer.getBounds(), {padding:[20,20]});
+  }
+}
+
+// ---- simple, reliable click-to-draw (Leaflet core only) ----
+let drawing = false, drawPts = [], drawMarkers = [], drawLine = null;
+
+function startDraw(){
+  if(!map) return;
+  clearDraw();
+  drawing = true;
+  document.getElementById('drawBtn').style.display='none';
+  document.getElementById('finishBtn').style.display='inline-block';
+  document.getElementById('drawHint').innerHTML = 'Click each corner of your field on the map, then click <b>Finish</b>.';
+  map.getContainer().style.cursor = 'crosshair';
+}
+
+function onMapClick(e){
+  if(!drawing) return;
+  drawPts.push([e.latlng.lat, e.latlng.lng]);
+  drawMarkers.push(L.circleMarker(e.latlng, {radius:4, color:'#1C7C54', fillColor:'#1C7C54', fillOpacity:1}).addTo(map));
+  if(drawLine) map.removeLayer(drawLine);
+  drawLine = L.polyline(drawPts, {color:'#1C7C54', weight:2, dashArray:'4 4'}).addTo(map);
+  if(drawPts.length >= 3) document.getElementById('finishBtn').textContent = 'Finish ('+drawPts.length+' corners)';
+}
+
+function finishDraw(){
+  if(drawPts.length < 3){ document.getElementById('drawHint').innerHTML = 'Add at least 3 corners before finishing.'; return; }
+  const ring = drawPts.map(([lat,lng]) => [lng, lat]);   // GeoJSON is [lon,lat]
+  ring.push(ring[0]);                                    // close the ring
+  endDrawMode();
+  setField({type:'Polygon', coordinates:[ring]}, false);
+  document.getElementById('drawHint').innerHTML = 'Field captured. Draw again, pick a sample, or score the risk.';
+}
+
+function endDrawMode(){
+  drawing = false;
+  if(map) map.getContainer().style.cursor = '';
+  drawMarkers.forEach(m => map.removeLayer(m)); drawMarkers = [];
+  if(drawLine){ map.removeLayer(drawLine); drawLine = null; }
+  drawPts = [];
+  document.getElementById('drawBtn').style.display='inline-block';
+  document.getElementById('finishBtn').style.display='none';
+  document.getElementById('finishBtn').textContent='Finish';
+}
+
+function clearDraw(){
+  endDrawMode();
+  if(drawnItems) drawnItems.clearLayers();
+  document.getElementById('geojson').value='';
+  document.getElementById('areaReadout').innerHTML='Drawn area: <b>—</b>';
+}
+
+function initMap(){
+  if(typeof L === 'undefined'){ // Leaflet blocked/offline: hide the map gracefully
+    const m=document.getElementById('map'); if(m) m.innerHTML='<div style="padding:14px;color:#5b6670;font-size:12px;">Map needs an internet connection. Use a sample field or paste coordinates below.</div>';
+    document.getElementById('drawBtn').style.display='none'; document.getElementById('clearBtn').style.display='none';
+    loadSample(); return;
+  }
+  map = L.map('map', {doubleClickZoom:false}).setView([43.69,-81.59], 14);
+  // Satellite (aerial) imagery — free, no key — is the default for seeing fields.
+  const satellite = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom:19, attribution:'Imagery © Esri, Maxar, Earthstar Geographics' });
+  const labels = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom:19, opacity:0.9 });
+  const streets = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    { maxZoom:19, attribution:'© OpenStreetMap' });
+  const satGroup = L.layerGroup([satellite, labels]).addTo(map);   // default view
+  L.control.layers({ 'Satellite': satGroup, 'Street map': streets }, null,
+                   { collapsed:false, position:'topright' }).addTo(map);
+  drawnItems = new L.FeatureGroup().addTo(map);
+  map.on('click', onMapClick);
+  map.on('dblclick', () => { if(drawing) finishDraw(); });
+  loadSample();   // show a starting field
+}
 
 function loadSample(){
   const s = SAMPLES[document.getElementById('sampleField').value];
-  document.getElementById('geojson').value = JSON.stringify(s.poly, null, 0);
+  setField(s.poly, true);
 }
 function onModeChange(){
   const live = document.getElementById('mode').value === 'live';
@@ -307,7 +434,7 @@ async function scoreRisk(){
   catch(e){ showErr('scoreErr','The field boundary is not valid JSON.'); return; }
   const crop = document.getElementById('crop').value;
   const year = +document.getElementById('coverageYear').value;
-  const area = SAMPLES[document.getElementById('sampleField').value].area;
+  const area = currentArea;   // hectares of the drawn / selected field
   const btn = document.getElementById('scoreBtn'); btn.disabled=true; btn.textContent='Scoring…';
   try {
     let r;
@@ -413,8 +540,10 @@ async function verifyAudit(){
   }
 }
 
-// init
-loadSample(); onModeChange();
+// init — build the map after the page (and Leaflet) have loaded.
+onModeChange();
+if(document.readyState === 'complete') initMap();
+else window.addEventListener('load', initMap);
 </script>
 </body>
 </html>

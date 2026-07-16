@@ -1,4 +1,9 @@
-# FarmRisk.AI — Parametric Agricultural Risk Engine
+<p align="center">
+  <img src="src/webui/logo.png" alt="FarmRisk.AI" width="130" />
+</p>
+
+<h1 align="center">FarmRisk.AI</h1>
+<p align="center"><b>Parametric Agricultural Risk Engine</b></p>
 
 An actuarial-grade risk engine for **parametric crop insurance**: it scores a
 field's resilience to climate shocks, prices a premium, and produces an auditable

@@ -6,6 +6,10 @@ All notable changes to FarmRisk.AI are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Web UI: draw a field boundary by hand on an interactive map (Leaflet + OSM);
+  area is computed automatically from the drawn polygon.
+
 - Ideas for the next version go here as you build them.
 
 ## [0.1.0] — 2026-07-16
